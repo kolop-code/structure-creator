@@ -1,5 +1,6 @@
 import {JSX, useState} from "react";
 import {StructureFilePicker} from "./StructureFilePicker";
+import {Explorer} from "./Explorer";
 
 
 export function Sidebar({onFileSelect}: { onFileSelect: (file: File) => void }): JSX.Element {
@@ -13,6 +14,7 @@ export function Sidebar({onFileSelect}: { onFileSelect: (file: File) => void }):
         <div className={open ? "sidebar" : "sidebar sidebar--close"}>
             <div className="sidebar__container">
                 <StructureFilePicker onFileSelect={onFileSelect}/>
+                <Explorer/>
             </div>
             <button className="sidebar__hide-button"
                     onClick={e => setOpen(!open)}

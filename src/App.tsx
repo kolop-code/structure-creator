@@ -12,7 +12,6 @@ export function App(): JSX.Element {
     return (
         <>
             <SceneViewer file={structureFile}/>
-            {/*<StructureFilePicker onFileSelect={setStructureFile}/>*/}
             <Sidebar onFileSelect={setStructureFile}/>
         </>
     );
