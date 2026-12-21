@@ -32,7 +32,7 @@ export class Area {
     static selected: Area | null = null;
     private static nextId = 0;
 
-    readonly name: string;
+    name: string;
     readonly bounds: any;
     readonly group: any;
     blocks: SceneBlock[] = [];
@@ -41,6 +41,7 @@ export class Area {
     private handles: any[] = [];
     private readonly handleGeometry: any;
     private readonly handleMaterial: any;
+    private readonly invisibleBlocks: any;
 
     constructor(THREE: any, scene: any, min: number[], max: number[], sourceBlocks: SceneBlock[]) {
         this.name = `Area_${Area.nextId++}`;
@@ -52,6 +53,10 @@ export class Area {
         this.group = new THREE.Group();
         this.wireframe = new THREE.Box3Helper(this.bounds, 0x00ffcc);
         this.group.add(this.wireframe);
+
+        this.invisibleBlocks = new THREE.Group();
+        this.invisibleBlocks.visible = Area.invisibleBlockMarkersVisible && Area.selected === this;
+        this.group.add(this.invisibleBlocks);
 
         this.handleGeometry = new THREE.SphereGeometry(3, 10, 8);
         this.handleMaterial = new THREE.MeshBasicMaterial({ color: 0xffcc00, depthTest: false });
@@ -89,6 +94,7 @@ export class Area {
     static select(area: Area | null): void {
         Area.selected = area;
         for (const item of Area.areas) {
+            item.invisibleBlocks.visible = Area.invisibleBlockMarkersVisible && item === area;
             for (const handle of item.handles) handle.visible = item === area;
         }
         Area.notify();
@@ -190,12 +196,34 @@ export class Area {
         this.handleMaterial.dispose();
         this.wireframe.geometry.dispose();
         this.wireframe.material.dispose();
+        for (const mesh of this.invisibleBlocks.children) {
+            mesh.geometry.dispose();
+            mesh.material.dispose();
+        }
+        this.invisibleBlocks.clear();
+    }
+
+    rename(name: string): void {
+        this.name = name;
     }
 
     static toggleResizeMode(): boolean {
         Area.resizeByFaces = !Area.resizeByFaces;
         for (const area of Area.areas) area.rebuildHandles();
         return Area.resizeByFaces;
+    }
+
+    static invisibleBlockMarkersVisible = true;
+
+    static toggleInvisibleBlockMarkers(): boolean {
+        Area.notify();
+        Area.invisibleBlockMarkersVisible = !Area.invisibleBlockMarkersVisible;
+        for (const area of Area.areas) {
+            area.invisibleBlocks.visible = Area.invisibleBlockMarkersVisible && Area.selected === area;
+            if (Area.invisibleBlockMarkersVisible) area.refreshInvisibleBlocks();
+            else area.clearInvisibleBlocks();
+        }
+        return Area.invisibleBlockMarkersVisible;
     }
 
     static pickHandle(raycaster: any): { area: Area; kind: "corner" | "face"; index: number } | null {
@@ -291,9 +319,127 @@ export class Area {
         this.blocks = source.filter(({pos: [x, y, z]}) =>
             x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ,
         );
+        this.refreshInvisibleBlocks();
     }
 
-    export(format: ExportFormat): Blob {
+    private refreshInvisibleBlocks(): void {
+        if (!Area.invisibleBlockMarkersVisible) {
+            this.clearInvisibleBlocks();
+            return;
+        }
+        this.clearInvisibleBlocks();
+        const byPosition = new Map(this.blocks.map(block => [block.pos.join(","), block]));
+        const min = [
+            Math.ceil(this.bounds.min.x / BLOCK_SCALE + 0.5),
+            Math.ceil(this.bounds.min.y / BLOCK_SCALE + 0.5),
+            Math.ceil(this.bounds.min.z / BLOCK_SCALE + 0.5),
+        ];
+        const max = [
+            Math.floor(this.bounds.max.x / BLOCK_SCALE - 0.5),
+            Math.floor(this.bounds.max.y / BLOCK_SCALE - 0.5),
+            Math.floor(this.bounds.max.z / BLOCK_SCALE - 0.5),
+        ];
+        const baseGeometry = new this.THREE.EdgesGeometry(new this.THREE.BoxGeometry(4, 4, 4));
+        const basePositions = baseGeometry.getAttribute("position").array;
+        const airPositions: number[][] = [];
+        const voidAirPositions: number[][] = [];
+        for (let x = min[0]; x <= max[0]; x++) for (let y = min[1]; y <= max[1]; y++) for (let z = min[2]; z <= max[2]; z++) {
+            const block = byPosition.get(`${x},${y},${z}`);
+            if (block && block.id !== "minecraft:air" && block.id !== "minecraft:cave_air" && block.id !== "minecraft:void_air" && block.id !== "air") continue;
+            (block?.id === "minecraft:void_air" ? voidAirPositions : airPositions).push([x * BLOCK_SCALE, y * BLOCK_SCALE, z * BLOCK_SCALE]);
+        }
+        const addMarkers = (positions: number[][], color: number) => {
+            if (!positions.length) return;
+            const material = new this.THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.5, depthTest: true });
+            const vertices = new Float32Array(basePositions.length * positions.length);
+            positions.forEach(([x, y, z], index) => {
+                const offset = index * basePositions.length;
+                for (let vertex = 0; vertex < basePositions.length; vertex += 3) {
+                    vertices[offset + vertex] = basePositions[vertex] + x;
+                    vertices[offset + vertex + 1] = basePositions[vertex + 1] + y;
+                    vertices[offset + vertex + 2] = basePositions[vertex + 2] + z;
+                }
+            });
+            const geometry = new this.THREE.BufferGeometry();
+            geometry.setAttribute("position", new this.THREE.BufferAttribute(vertices, 3));
+            this.invisibleBlocks.add(new this.THREE.LineSegments(geometry, material));
+        };
+        addMarkers(airPositions, 0x0000ff);
+        addMarkers(voidAirPositions, 0xff00ff);
+        baseGeometry.dispose();
+    }
+
+    private clearInvisibleBlocks(): void {
+        for (const mesh of this.invisibleBlocks.children) {
+            mesh.geometry.dispose();
+            mesh.material.dispose();
+        }
+        this.invisibleBlocks.clear();
+    }
+
+    private isAir(block: SceneBlock): boolean {
+        return block.id === "minecraft:air" || block.id === "minecraft:cave_air" || block.id === "minecraft:void_air" || block.id === "air";
+    }
+
+    changeAirToVoidAir(): void {
+        this.fillImplicitAirBlocks();
+        for (const block of this.blocks) if (block.id === "minecraft:air" || block.id === "air") block.id = "minecraft:void_air";
+        this.refreshInvisibleBlocks();
+    }
+
+    changeVoidAirToAir(): void {
+        for (const block of this.blocks) {
+            if (block.id === "minecraft:void_air") block.id = "minecraft:air";
+        }
+        this.refreshInvisibleBlocks();
+    }
+
+    changeAirToVoidAirFromTop(): void {
+        this.fillAirColumn(true);
+    }
+
+    changeAirToVoidAirFromBottom(): void {
+        this.fillAirColumn(false);
+    }
+
+    private fillAirColumn(fromTop: boolean): void {
+        this.fillImplicitAirBlocks();
+        const columns = new Map<string, SceneBlock[]>();
+        for (const block of this.blocks) {
+            const key = `${block.pos[0]},${block.pos[2]}`;
+            const column = columns.get(key) ?? [];
+            column.push(block);
+            columns.set(key, column);
+        }
+        for (const column of columns.values()) {
+            column.sort((a, b) => fromTop ? b.pos[1] - a.pos[1] : a.pos[1] - b.pos[1]);
+            for (const block of column) {
+                if (!this.isAir(block)) break;
+                if (block.id === "minecraft:air" || block.id === "air") block.id = "minecraft:void_air";
+            }
+        }
+        this.refreshInvisibleBlocks();
+    }
+
+    private fillImplicitAirBlocks(): void {
+        const min = [
+            Math.ceil(this.bounds.min.x / BLOCK_SCALE + 0.5),
+            Math.ceil(this.bounds.min.y / BLOCK_SCALE + 0.5),
+            Math.ceil(this.bounds.min.z / BLOCK_SCALE + 0.5),
+        ];
+        const max = [
+            Math.floor(this.bounds.max.x / BLOCK_SCALE - 0.5),
+            Math.floor(this.bounds.max.y / BLOCK_SCALE - 0.5),
+            Math.floor(this.bounds.max.z / BLOCK_SCALE - 0.5),
+        ];
+        const present = new Set(this.blocks.map(block => block.pos.join(",")));
+        for (let x = min[0]; x <= max[0]; x++) for (let y = min[1]; y <= max[1]; y++) for (let z = min[2]; z <= max[2]; z++) {
+            const key = `${x},${y},${z}`;
+            if (!present.has(key)) this.blocks.push({ id: "minecraft:air", pos: [x, y, z], properties: {} });
+        }
+    }
+
+    async export(format: ExportFormat): Promise<Blob> {
         if (this.blocks.length === 0) throw new Error("Cannot export an area with no blocks.");
         const min = [
             Math.ceil(this.bounds.min.x / BLOCK_SCALE + 0.5),
@@ -320,7 +466,10 @@ export class Area {
         if (format === "schem" && !palette.has("minecraft:air")) palette.set("minecraft:air", palette.size);
         const blockState = (block: SceneBlock) => `${block.id}${Object.keys(block.properties).length ? `[${Object.entries(block.properties).map(([key, value]) => `${key}=${value}`).join(",")}]` : ""}`;
         const output = new NbtOutput();
-        output.tag(10, format === "schem" ? "Schematic" : "Structure", () => {
+        const writeSchematic = (writeRootContents: () => void) => {
+            output.tag(10, format === "schem" ? "Schematic" : "", writeRootContents);
+        };
+        writeSchematic(() => {
             if (format === "schem") {
                 output.tag(2, "Width", () => output.short(width));
                 output.tag(2, "Height", () => output.short(height));
@@ -383,17 +532,24 @@ export class Area {
             }
             output.end();
         });
+        const rawNbt = output.result();
+        if (format === "schem") {
+            if (typeof CompressionStream === "undefined") throw new Error("This browser does not support gzip compression.");
+            // @ts-ignore
+            const compressed = new Blob([rawNbt]).stream().pipeThrough(new CompressionStream("gzip"));
+            return new Blob([await new Response(compressed).arrayBuffer()], {type: "application/octet-stream"});
+        }
         // @ts-ignore
-        return new Blob([output.result()], {type: "application/octet-stream"});
+        return new Blob([rawNbt], {type: "application/octet-stream"});
     }
 
-    download(format: ExportFormat): void {
-        const url = URL.createObjectURL(this.export(format));
+    async download(format: ExportFormat): Promise<void> {
+        const url = URL.createObjectURL(await this.export(format));
         const anchor = document.createElement("a");
         anchor.href = url;
-        anchor.download = `area.${format}`;
+        anchor.download = `${this.name}.${format}`;
         anchor.click();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 0);
     }
 
     private rebuildHandles(): void {
@@ -422,3 +578,4 @@ export class Area {
         }
     }
 }
+

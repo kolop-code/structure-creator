@@ -28,16 +28,26 @@ export function Explorer(): JSX.Element {
             <div className="explorer">
                 <ul className="explorer__list">
                     {
-                        areas.map((area) => (
+                        areas.map((area, index) => (
                             <li className={selected?.name === area.name ? "explorer__item explorer__item--selected"
                                 : "explorer__item"}
-                                key={area.name}
+                                key={index}
                                 onClick={(e) => select_from_explorer(area)}>
-                                <p className="item__name">{area.name}</p>
-                                <div className="item__download-container u-center">
+                                <input className="item__name" value={area.name}
+                                       aria-label="Area name"
+                                       type="text"
+                                       onClick={(event) => event.stopPropagation()}
+                                       onChange={(event) => {
+                                           area.rename(event.target.value);
+                                           setAreas([...Area.areas]);
+                                       }}/>
+                                <label className="item__download-container u-center">
                                     <img src={download} alt="download" width="24" height="24"
-                                         onClick={e => download_file(area)}/>
-                                </div>
+                                         onClick={e => {
+                                             e.stopPropagation();
+                                             download_file(area);
+                                         }}/>
+                                </label>
                             </li>
                         ))
                     }

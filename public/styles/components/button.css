@@ -1,0 +1,6 @@
+
+.button {
+    border-radius: var(--corner-radius-2);
+    border: var(--border-width-1) solid var(--color-border);
+    padding: var(--space-xs) var(--space-s);
+}

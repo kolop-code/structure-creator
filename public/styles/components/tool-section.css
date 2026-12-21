@@ -1,0 +1,8 @@
+
+.tool-section {
+    /*border: var(--border-width-1) solid var(--color-border);*/
+    /*border-radius: var(--corner-radius-2);*/
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+}

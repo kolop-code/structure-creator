@@ -13,7 +13,7 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
 
     useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas || !file) return;
+        if (!canvas) return;
 
         let animationFrame = 0;
         let renderer: InstanceType<Awaited<ReturnType<typeof getThree>>["WebGLRenderer"]> | null = null;
@@ -30,6 +30,10 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
         Area.resetCounter();
 
         const onKeyDown = (event: KeyboardEvent) => {
+            const target = event.target;
+            if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select"))) {
+                return;
+            }
             const key = event.key.toLowerCase();
             if (key === "f") {
                 event.preventDefault();
@@ -41,7 +45,7 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
                 if (!event.repeat) createAreaAtCamera?.();
                 return;
             }
-            if (key === "delete" || key === "backspace") {
+            if (key === "delete") {
                 event.preventDefault();
                 if (!event.repeat && Area.selected) {
                     Area.selected.remove();
@@ -49,12 +53,19 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
                 }
                 return;
             }
-            if (["w", "a", "s", "d", "e", "q", "shift"].includes(key)) {
+            const movementKey = event.code.startsWith("Key")
+                ? event.code.slice(3).toLowerCase()
+                : key;
+            if (["w", "a", "s", "d", "e", "q", "shift"].includes(movementKey)) {
                 if (key !== "shift") event.preventDefault();
-                pressedKeys.add(key);
+                pressedKeys.add(movementKey);
             }
         };
-        const onKeyUp = (event: KeyboardEvent) => pressedKeys.delete(event.key.toLowerCase());
+        const onKeyUp = (event: KeyboardEvent) => {
+            const key = event.key.toLowerCase();
+            const movementKey = event.code.startsWith("Key") ? event.code.slice(3).toLowerCase() : key;
+            pressedKeys.delete(movementKey);
+        };
         const onWindowBlur = () => pressedKeys.clear();
         const onPointerDown = (event: PointerEvent) => {
             if (event.button === 0 && beginAreaResize?.(event)) {
@@ -210,8 +221,8 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
                     horizontalForward.normalize();
                     const right = new THREE.Vector3().crossVectors(horizontalForward, camera.up).normalize();
                     const movement = new THREE.Vector3();
-                    if (pressedKeys.has("w")) movement.add(forward);
-                    if (pressedKeys.has("s")) movement.sub(forward);
+                    if (pressedKeys.has("w")) movement.add(horizontalForward);
+                    if (pressedKeys.has("s")) movement.sub(horizontalForward);
                     if (pressedKeys.has("d")) movement.add(right);
                     if (pressedKeys.has("a")) movement.sub(right);
                     if (pressedKeys.has("e")) movement.y += 1;
@@ -284,8 +295,8 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
 
         let cleanup: (() => void) | undefined;
 
-        window.addEventListener("keydown", onKeyDown);
-        window.addEventListener("keyup", onKeyUp);
+        window.addEventListener("keydown", onKeyDown, true);
+        window.addEventListener("keyup", onKeyUp, true);
         window.addEventListener("blur", onWindowBlur);
         canvas.addEventListener("pointerdown", onPointerDown);
         canvas.addEventListener("pointermove", onPointerMove);
@@ -297,7 +308,7 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
         initialize().then(result => {
             cleanup = result;
         }).catch(error => {
-            console.error(`Could not render ${file.name}`, error);
+            console.error(`Could not render ${file?.name ?? "empty scene"}`, error);
         });
 
         return () => {
@@ -306,8 +317,8 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
             cleanup?.();
             Area.clear();
             renderer?.dispose();
-            window.removeEventListener("keydown", onKeyDown);
-            window.removeEventListener("keyup", onKeyUp);
+            window.removeEventListener("keydown", onKeyDown, true);
+            window.removeEventListener("keyup", onKeyUp, true);
             window.removeEventListener("blur", onWindowBlur);
             canvas.removeEventListener("pointerdown", onPointerDown);
             canvas.removeEventListener("pointermove", onPointerMove);
