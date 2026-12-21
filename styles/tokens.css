@@ -5,8 +5,8 @@
     color-scheme: dark;
     --color-canvas: #101418;
     --color-surface: rgb(25 31 36 / 0.65);
-    --color-surface-raised: #222b32;
-    --color-surface-hover: #2b373f;
+    --color-surface-raised: rgb(34 43 50 / 0.65);
+    --color-surface-hover: rgb(43 55 63 / 0.65);
     --color-border: #394750;
     --color-text-shadow: #000;
     --color-text: #e7edf0;
