@@ -14,19 +14,36 @@
     border-radius: var(--corner-radius-2);
     width: 100%;
     height: 100%;
-    padding: var(--space-s);
+    padding: var(--space-s) 2px;
     overflow-y: scroll;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
 }
 
 .explorer__item {
     list-style: none;
     display: flex;
+    border-radius: var(--corner-radius-1);
+    padding: 0 var(--space-xs);
 
     & img {
-        margin-left: auto;
         height: 12px;
         width: auto;
+        cursor: pointer;
     }
+
+    &:hover {
+        background: var(--color-surface-hover);
+    }
+}
+
+.explorer__item--selected {
+    background: var(--color-surface-raised);
+}
+
+.item__download-container {
+    margin-left: auto;
 }
 
 .item__name {

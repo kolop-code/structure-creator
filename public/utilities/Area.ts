@@ -27,6 +27,7 @@ class NbtOutput {
 
 export class Area {
     static areas: Area[] = [];
+    static listeners: (() => void)[] = [];
     static resizeByFaces = false;
     static selected: Area | null = null;
     private static nextId = 0;
@@ -59,12 +60,30 @@ export class Area {
         Area.areas.push(this);
         this.refreshBlocks(sourceBlocks);
         this.rebuildHandles();
+
+        Area.notify();
+    }
+
+    static subscribe(listener: () => void): () => void {
+        this.listeners.push(listener);
+        return () => {
+            this.listeners = this.listeners.filter(l => l !== listener);
+        }
+    }
+
+    private static notify(): void {
+        this.listeners.forEach((listener) => listener());
+    }
+
+    static resetCounter(): void {
+        this.nextId = 0;
     }
 
     static clear(): void {
         for (const area of [...Area.areas]) area.remove();
         Area.selected = null;
         Area.sourceBlocks = [];
+        Area.notify();
     }
 
     static select(area: Area | null): void {
@@ -72,6 +91,7 @@ export class Area {
         for (const item of Area.areas) {
             for (const handle of item.handles) handle.visible = item === area;
         }
+        Area.notify();
     }
 
     static pickArea(raycaster: any): Area | null {
@@ -164,6 +184,7 @@ export class Area {
         const index = Area.areas.indexOf(this);
         if (index >= 0) Area.areas.splice(index, 1);
         if (Area.selected === this) Area.select(null);
+        Area.notify();
         this.group.parent?.remove(this.group);
         this.handleGeometry.dispose();
         this.handleMaterial.dispose();

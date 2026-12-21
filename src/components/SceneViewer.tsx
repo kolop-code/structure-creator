@@ -27,6 +27,8 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
         const movementSpeed = 200;
         const mouseSensitivity = 0.003;
 
+        Area.resetCounter();
+
         const onKeyDown = (event: KeyboardEvent) => {
             const key = event.key.toLowerCase();
             if (key === "f") {
