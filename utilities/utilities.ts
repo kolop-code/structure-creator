@@ -7,6 +7,23 @@ export interface SceneBlock {
   id: string;
   pos: [number, number, number];
   properties: Record<string, string>;
+  jigsaw?: JigsawData;
+  chest?: ChestData;
+}
+
+export interface ChestData {
+  loot_table: string;
+  loot_table_seed: number;
+}
+
+export interface JigsawData {
+  name: string;
+  target: string;
+  pool: string;
+  final_state: string;
+  joint: "rollable" | "aligned";
+  selection_priority: number;
+  placement_priority: number;
 }
 
 class NbtReader {
@@ -172,6 +189,43 @@ function parsePaletteState(value: string): { id: string; properties: Record<stri
   return { id: value.slice(0, separator), properties };
 }
 
+function parseJigsawData(value: NbtCompound | undefined): JigsawData | undefined {
+  if (!value) return undefined;
+  return {
+    name: asString(value.name) ?? 'minecraft:empty',
+    target: asString(value.target) ?? 'minecraft:empty',
+    pool: asString(value.pool) ?? 'minecraft:empty',
+    final_state: asString(value.final_state) ?? 'minecraft:air',
+    joint: asString(value.joint) === 'aligned' ? 'aligned' : 'rollable',
+    selection_priority: asNumber(value.selection_priority) ?? 0,
+    placement_priority: asNumber(value.placement_priority) ?? 0,
+  };
+}
+
+function parseChestData(value: NbtCompound | undefined): ChestData | undefined {
+  if (!value) return undefined;
+  return {
+    loot_table: asString(value.LootTable) ?? asString(value.loot_table) ?? '',
+    loot_table_seed: asNumber(value.LootTableSeed) ?? asNumber(value.loot_table_seed) ?? 0,
+  };
+}
+
+function addSchematicBlockEntities(root: NbtCompound, blocks: SceneBlock[]): void {
+  const entries = root.BlockEntities ?? root.TileEntities;
+  if (!Array.isArray(entries)) return;
+  const byPosition = new Map(blocks.map(block => [block.pos.join(','), block]));
+  for (const rawEntry of entries) {
+    const entry = asCompound(rawEntry);
+    const pos = entry?.Pos ?? entry?.pos;
+    const id = asString(entry?.Id) ?? asString(entry?.id);
+    if (!Array.isArray(pos) || pos.length < 3 || (id !== 'minecraft:jigsaw' && id !== 'minecraft:chest')) continue;
+    const block = byPosition.get(`${Number(pos[0])},${Number(pos[1])},${Number(pos[2])}`);
+    const data = asCompound(entry?.Data) ?? entry;
+    if (block?.id === 'minecraft:jigsaw') block.jigsaw = parseJigsawData(data);
+    if (block?.id === 'minecraft:chest') block.chest = parseChestData(data);
+  }
+}
+
 function decodeVarints(bytes: Uint8Array): number[] {
   const values: number[] = [];
   let value = 0;
@@ -220,6 +274,7 @@ function loadSpongeSchematic(root: NbtCompound): SceneBlock[] {
       const y = Math.floor(index / (width * length));
       blocks.push({ id, pos: [x, y, z], properties });
     }
+    addSchematicBlockEntities(root, blocks);
     return blocks;
   }
 
@@ -242,6 +297,7 @@ function loadSpongeSchematic(root: NbtCompound): SceneBlock[] {
     const y = Math.floor(index / (width * length));
     blocks.push({ id: `legacy:${id}`, pos: [x, y, z], properties: { data: String(metadata[index]) } });
   }
+  addSchematicBlockEntities(root, blocks);
   return blocks;
 }
 
@@ -261,10 +317,15 @@ function loadStructureNbt(root: NbtCompound): SceneBlock[] {
     const state = states[stateIndex];
     const id = blockId(state);
     if (!id) throw new Error(`Structure uses invalid palette state ${stateIndex}.`);
+    const blockNbt = asCompound(block.nbt) ?? asCompound(block.NBT);
+    const jigsaw = id === 'minecraft:jigsaw' ? parseJigsawData(blockNbt) : undefined;
+    const chest = id === 'minecraft:chest' ? parseChestData(blockNbt) : undefined;
     blocks.push({
       id,
       pos: [Number(pos[0]), Number(pos[1]), Number(pos[2])],
       properties: stateProperties(state),
+      ...(jigsaw ? {jigsaw} : {}),
+      ...(id === 'minecraft:chest' ? {chest: chest ?? {loot_table: '', loot_table_seed: 0}} : {}),
     });
   }
   return blocks;

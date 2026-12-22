@@ -8,6 +8,8 @@
 @import url(components/structure-file-picker.css) layer(components);
 @import url(components/sidebar.css) layer(components);
 @import url(components/explorer.css) layer(components);
+@import url(components/tool-section.css) layer(components);
+@import url(components/details.css) layer(components);
 
 @import url(utilities.css) layer(utilities);
 
