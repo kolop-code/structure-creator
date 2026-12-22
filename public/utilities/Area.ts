@@ -118,6 +118,11 @@ export class Area {
         return closest;
     }
 
+    getSize(): { x: number; y: number; z: number } {
+        const size = this.bounds.getSize(new this.THREE.Vector3());
+        return { x: size.x, y: size.y, z: size.z };
+    }
+
     static createAtCamera(THREE: any, scene: any, camera: any): Area {
         const direction = camera.getWorldDirection(new THREE.Vector3());
         const center = camera.position.clone().addScaledVector(direction, 80).toArray()
