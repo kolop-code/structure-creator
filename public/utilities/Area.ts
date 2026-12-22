@@ -1,4 +1,4 @@
-import {JigsawData, SceneBlock} from "./utilities";
+import {ChestData, JigsawData, SceneBlock} from "./utilities";
 
 type ExportFormat = "nbt" | "schem";
 export const BLOCK_SCALE = 16;
@@ -190,14 +190,28 @@ export class Area {
 
     convertBlockToJigsaw(block: SceneBlock, data: JigsawData, orientation = "north_up"): void {
         if (!this.blocks.includes(block)) return;
-        this.undoStack.push(this.blocks.map(block => ({...block, properties: {...block.properties}, jigsaw: block.jigsaw && {...block.jigsaw}})));
+        this.undoStack.push(this.blocks.map(block => ({...block, properties: {...block.properties}, jigsaw: block.jigsaw && {...block.jigsaw}, chest: block.chest && {...block.chest}})));
         this.redoStack = [];
         const finalState = `${block.id}${Object.keys(block.properties).length ? `[${Object.entries(block.properties).map(([key, value]) => `${key}=${value}`).join(",")}]` : ""}`;
         block.id = "minecraft:jigsaw";
         block.properties = {orientation};
         block.jigsaw = {...data, final_state: finalState};
+        block.chest = undefined;
         Area.sceneRevision++;
         this.refreshInvisibleBlocks();
+        Area.selectBlock(this, block);
+        Area.notify();
+    }
+
+    convertBlockToChest(block: SceneBlock, orientation = "north"): void {
+        if (!this.blocks.includes(block)) return;
+        this.undoStack.push(this.blocks.map(item => ({...item, properties: {...item.properties}, jigsaw: item.jigsaw && {...item.jigsaw}, chest: item.chest && {...item.chest}})));
+        this.redoStack = [];
+        block.id = "minecraft:chest";
+        block.properties = {facing: orientation, type: "single", waterlogged: "false"};
+        block.jigsaw = undefined;
+        block.chest = {loot_table: "", loot_table_seed: 0};
+        Area.sceneRevision++;
         Area.selectBlock(this, block);
         Area.notify();
     }
@@ -213,8 +227,23 @@ export class Area {
 
     beginJigsawEdit(block: SceneBlock): void {
         if (!this.blocks.includes(block) || block.id !== "minecraft:jigsaw" || !block.jigsaw) return;
-        this.undoStack.push(this.blocks.map(item => ({...item, properties: {...item.properties}, jigsaw: item.jigsaw && {...item.jigsaw}})));
+        this.undoStack.push(this.blocks.map(item => ({...item, properties: {...item.properties}, jigsaw: item.jigsaw && {...item.jigsaw}, chest: item.chest && {...item.chest}})));
         this.redoStack = [];
+    }
+
+    beginBlockEdit(block: SceneBlock): void {
+        if (!this.blocks.includes(block) || block.id !== "minecraft:chest" || !block.chest) return;
+        this.undoStack.push(this.blocks.map(item => ({...item, properties: {...item.properties}, jigsaw: item.jigsaw && {...item.jigsaw}, chest: item.chest && {...item.chest}})));
+        this.redoStack = [];
+    }
+
+    updateChestBlock(block: SceneBlock, data: ChestData, orientation: string): void {
+        if (!this.blocks.includes(block) || block.id !== "minecraft:chest" || !block.chest) return;
+        const orientationChanged = block.properties.facing !== orientation;
+        block.chest = {...data};
+        block.properties = {...block.properties, facing: orientation};
+        if (orientationChanged) Area.sceneRevision++;
+        Area.notify();
     }
 
     undo(): boolean { return this.restoreHistory(this.undoStack, this.redoStack); }
@@ -223,7 +252,7 @@ export class Area {
     private restoreHistory(from: SceneBlock[][], to: SceneBlock[][]): boolean {
         const snapshot = from.pop();
         if (!snapshot) return false;
-        to.push(this.blocks.map(block => ({...block, properties: {...block.properties}, jigsaw: block.jigsaw && {...block.jigsaw}})));
+        to.push(this.blocks.map(block => ({...block, properties: {...block.properties}, jigsaw: block.jigsaw && {...block.jigsaw}, chest: block.chest && {...block.chest}})));
         const oldByPosition = new Map(snapshot.map(block => [block.pos.join(","), block]));
         for (const block of this.blocks) {
             const old = oldByPosition.get(block.pos.join(","));
@@ -666,6 +695,24 @@ export class Area {
                                 output.tag(8, "joint", () => output.string(block.jigsaw!.joint));
                                 output.tag(5, "selection_priority", () => output.float(block.jigsaw!.selection_priority));
                                 output.tag(5, "placement_priority", () => output.float(block.jigsaw!.placement_priority));
+                                output.end();
+                            });
+                        }
+                        if (block.id === "minecraft:chest") {
+                            output.tag(10, "nbt", () => {
+                                output.tag(8, "id", () => output.string("minecraft:chest"));
+                                output.tag(9, "pos", () => {
+                                    output.byte(3); output.int(3);
+                                    output.int(block.pos[0] - min[0]);
+                                    output.int(block.pos[1] - min[1]);
+                                    output.int(block.pos[2] - min[2]);
+                                });
+                                const chest = block.chest ?? {loot_table: "", loot_table_seed: 0};
+                                if (chest.loot_table) output.tag(8, "LootTable", () => output.string(chest.loot_table));
+                                if (chest.loot_table_seed) output.tag(4, "LootTableSeed", () => {
+                                    const value = BigInt(Math.trunc(chest.loot_table_seed));
+                                    for (let shift = 56n; shift >= 0n; shift -= 8n) output.byte(Number((value >> shift) & 0xffn));
+                                });
                                 output.end();
                             });
                         }

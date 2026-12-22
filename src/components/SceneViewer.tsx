@@ -273,10 +273,10 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
                     decoded,
                 );
                 Area.createForEachStructure(THREE, scene, decoded);
-                const loadedJigsaw = decoded.find(block => block.id === "minecraft:jigsaw");
-                if (loadedJigsaw) {
-                    const owner = Area.areas.find(area => area.blocks.some(block => block.pos.join(",") === loadedJigsaw.pos.join(",")));
-                    const block = owner?.blocks.find(candidate => candidate.pos.join(",") === loadedJigsaw.pos.join(","));
+                const loadedEditableBlock = decoded.find(block => block.id === "minecraft:jigsaw" || block.id === "minecraft:chest");
+                if (loadedEditableBlock) {
+                    const owner = Area.areas.find(area => area.blocks.some(block => block.pos.join(",") === loadedEditableBlock.pos.join(",")));
+                    const block = owner?.blocks.find(candidate => candidate.pos.join(",") === loadedEditableBlock.pos.join(","));
                     if (owner && block) {
                         Area.select(owner);
                         Area.selectBlock(owner, block);
