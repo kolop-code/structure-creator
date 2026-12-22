@@ -138,6 +138,11 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
             camera.rotation.order = "YXZ";
             let yaw = Math.atan2(-camera.getWorldDirection(new THREE.Vector3()).x, -camera.getWorldDirection(new THREE.Vector3()).z);
             let pitch = Math.asin(camera.getWorldDirection(new THREE.Vector3()).y);
+            const syncCameraAngles = () => {
+                const direction = camera.getWorldDirection(new THREE.Vector3());
+                yaw = Math.atan2(-direction.x, -direction.z);
+                pitch = Math.asin(direction.y);
+            };
             rotateCamera = (deltaX, deltaY) => {
                 yaw -= deltaX * mouseSensitivity;
                 pitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, pitch - deltaY * mouseSensitivity));
@@ -221,13 +226,10 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
                 lastFrameTime = now;
                 if (delta) {
                     const forward = camera.getWorldDirection(new THREE.Vector3());
-                    const horizontalForward = forward.clone();
-                    horizontalForward.y = 0;
-                    horizontalForward.normalize();
-                    const right = new THREE.Vector3().crossVectors(horizontalForward, camera.up).normalize();
+                    const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
                     const movement = new THREE.Vector3();
-                    if (pressedKeys.has("w")) movement.add(horizontalForward);
-                    if (pressedKeys.has("s")) movement.sub(horizontalForward);
+                    if (pressedKeys.has("w")) movement.add(forward);
+                    if (pressedKeys.has("s")) movement.sub(forward);
                     if (pressedKeys.has("d")) movement.add(right);
                     if (pressedKeys.has("a")) movement.sub(right);
                     if (pressedKeys.has("e")) movement.y += 1;
@@ -262,6 +264,7 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
                 camera.far = Math.max(10000, radius * 20); // render distance
                 camera.position.set(center[0] + radius, center[1] + radius, center[2] + radius);
                 camera.lookAt(center[0], center[1], center[2]);
+                syncCameraAngles();
                 camera.updateProjectionMatrix();
                 Area.clear();
                 Area.setSourceBlocks(decoded);

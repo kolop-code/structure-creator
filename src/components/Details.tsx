@@ -50,6 +50,7 @@ export function Details(): JSX.Element | null {
             {(block.id !== "minecraft:jigsaw" || block.id !== "minecraft:chest") && <div className="details__actions">
                 {block.id !== "minecraft:jigsaw" && <button onClick={() => area.convertBlockToJigsaw(block, data)}>Turn into jigsaw block</button>}
                 {block.id !== "minecraft:chest" && <button onClick={() => area.convertBlockToChest(block)}>Turn into chest</button>}
+                {block.id !== "minecraft:barrel" && <button onClick={() => area.convertBlockToBarrel(block)}>Turn into barrel</button>}
             </div>}
             {block.id === "minecraft:jigsaw" && block.jigsaw && <>
                 <label className="details__field">Orientation
@@ -75,16 +76,16 @@ export function Details(): JSX.Element | null {
                     </select>
                 </label>
             </>}
-            {block.id === "minecraft:chest" && block.chest && <>
-                <label className="details__field">Facing
+            {["minecraft:chest", "minecraft:barrel", "minecraft:decorated_pot"].includes(block.id) && block.chest && <>
+                {block.id !== "minecraft:decorated_pot" && <label className="details__field">Facing
                     <select value={orientation} onFocus={() => area.beginBlockEdit(block)} onChange={event => {
                         const facing = event.target.value;
                         setOrientation(facing);
                         area.updateChestBlock(block, chestData, facing);
                     }}>
-                        {["north", "east", "south", "west"].map(value => <option key={value} value={value}>{value}</option>)}
+                        {(block.id === "minecraft:barrel" ? ["down", "up", "north", "east", "south", "west"] : ["north", "east", "south", "west"]).map(value => <option key={value} value={value}>{value}</option>)}
                     </select>
-                </label>
+                </label>}
                 <label className="details__field">Loot table
                     <input type="text" value={chestData.loot_table} onFocus={() => area.beginBlockEdit(block)} onChange={event => {
                         const next = {...chestData, loot_table: event.target.value};

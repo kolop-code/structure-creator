@@ -216,6 +216,19 @@ export class Area {
         Area.notify();
     }
 
+    convertBlockToBarrel(block: SceneBlock, orientation = "north"): void {
+        if (!this.blocks.includes(block)) return;
+        this.undoStack.push(this.blocks.map(item => ({...item, properties: {...item.properties}, jigsaw: item.jigsaw && {...item.jigsaw}, chest: item.chest && {...item.chest}})));
+        this.redoStack = [];
+        block.id = "minecraft:barrel";
+        block.properties = {facing: orientation, open: "false"};
+        block.jigsaw = undefined;
+        block.chest = {loot_table: "", loot_table_seed: 0};
+        Area.sceneRevision++;
+        Area.selectBlock(this, block);
+        Area.notify();
+    }
+
     updateJigsawBlock(block: SceneBlock, data: JigsawData, orientation: string): void {
         if (!this.blocks.includes(block) || block.id !== "minecraft:jigsaw" || !block.jigsaw) return;
         const orientationChanged = block.properties.orientation !== orientation;
@@ -232,13 +245,13 @@ export class Area {
     }
 
     beginBlockEdit(block: SceneBlock): void {
-        if (!this.blocks.includes(block) || block.id !== "minecraft:chest" || !block.chest) return;
+        if (!this.blocks.includes(block) || !["minecraft:chest", "minecraft:barrel", "minecraft:decorated_pot"].includes(block.id) || !block.chest) return;
         this.undoStack.push(this.blocks.map(item => ({...item, properties: {...item.properties}, jigsaw: item.jigsaw && {...item.jigsaw}, chest: item.chest && {...item.chest}})));
         this.redoStack = [];
     }
 
     updateChestBlock(block: SceneBlock, data: ChestData, orientation: string): void {
-        if (!this.blocks.includes(block) || block.id !== "minecraft:chest" || !block.chest) return;
+        if (!this.blocks.includes(block) || !["minecraft:chest", "minecraft:barrel", "minecraft:decorated_pot"].includes(block.id) || !block.chest) return;
         const orientationChanged = block.properties.facing !== orientation;
         block.chest = {...data};
         block.properties = {...block.properties, facing: orientation};
@@ -698,9 +711,9 @@ export class Area {
                                 output.end();
                             });
                         }
-                        if (block.id === "minecraft:chest") {
+                        if (["minecraft:chest", "minecraft:barrel", "minecraft:decorated_pot"].includes(block.id) && block.chest) {
                             output.tag(10, "nbt", () => {
-                                output.tag(8, "id", () => output.string("minecraft:chest"));
+                                output.tag(8, "id", () => output.string(block.id));
                                 output.tag(9, "pos", () => {
                                     output.byte(3); output.int(3);
                                     output.int(block.pos[0] - min[0]);
