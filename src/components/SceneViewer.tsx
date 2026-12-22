@@ -17,6 +17,8 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
 
         let animationFrame = 0;
         let renderer: InstanceType<Awaited<ReturnType<typeof getThree>>["WebGLRenderer"]> | null = null;
+        let sceneHandle: any = null;
+        let unsubscribeArea: (() => void) | undefined;
         let disposed = false;
         const pressedKeys = new Set<string>();
         let rotating = false;
@@ -158,7 +160,10 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
                 setPointerRay(event);
                 const picked = Area.pickHandle(raycaster);
                 if (!picked) {
-                    Area.select(Area.pickArea(raycaster));
+                    const area = Area.pickArea(raycaster);
+                    Area.select(area);
+                    const pickedBlock = area ? Area.pickBlock(raycaster) : null;
+                    Area.selectBlock(pickedBlock?.area ?? null, pickedBlock?.block ?? null);
                     return false;
                 }
                 Area.select(picked.area);
@@ -268,6 +273,15 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
                     decoded,
                 );
                 Area.createForEachStructure(THREE, scene, decoded);
+                const loadedJigsaw = decoded.find(block => block.id === "minecraft:jigsaw");
+                if (loadedJigsaw) {
+                    const owner = Area.areas.find(area => area.blocks.some(block => block.pos.join(",") === loadedJigsaw.pos.join(",")));
+                    const block = owner?.blocks.find(candidate => candidate.pos.join(",") === loadedJigsaw.pos.join(","));
+                    if (owner && block) {
+                        Area.select(owner);
+                        Area.selectBlock(owner, block);
+                    }
+                }
             } else {
                 Area.clear();
                 Area.setSourceBlocks([]);
@@ -280,17 +294,39 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
             }
 
             // Create Minecraft scene
-            const handle = await createScene(assets, decoded, {
+            sceneHandle = await createScene(assets, Area.getSceneBlocks(), {
                 // Large WorldEdit schematics do not need a full-world lighting solve.
                 // lighting: "none",
                 optimize: true,
             });
 
             // Add Minecraft models to Three.js scene
-            scene.add(handle?.group);
+            if (sceneHandle) scene.add(sceneHandle.group);
             renderer?.render(scene, camera);
 
-            return () => resizeObserver.disconnect();
+            let renderedRevision = Area.sceneRevision;
+            let renderToken = 0;
+            unsubscribeArea = Area.subscribe(() => {
+                if (Area.sceneRevision === renderedRevision) return;
+                renderedRevision = Area.sceneRevision;
+                const token = ++renderToken;
+                void createScene(assets, Area.getSceneBlocks(), {optimize: true}).then(nextHandle => {
+                    if (disposed || token !== renderToken) {
+                        nextHandle?.dispose();
+                        return;
+                    }
+                    sceneHandle?.dispose();
+                    sceneHandle = nextHandle;
+                    if (sceneHandle) scene.add(sceneHandle.group);
+                }).catch(error => console.error("Could not update rendered structure", error));
+            });
+
+            return () => {
+                resizeObserver.disconnect();
+                unsubscribeArea?.();
+                sceneHandle?.dispose();
+                sceneHandle = null;
+            };
         }
 
         let cleanup: (() => void) | undefined;
@@ -315,6 +351,8 @@ export function SceneViewer({file}: SceneViewerProps):JSX.Element {
             disposed = true;
             cancelAnimationFrame(animationFrame);
             cleanup?.();
+            unsubscribeArea?.();
+            sceneHandle?.dispose();
             Area.clear();
             renderer?.dispose();
             window.removeEventListener("keydown", onKeyDown, true);

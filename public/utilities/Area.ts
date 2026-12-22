@@ -1,4 +1,4 @@
-import {SceneBlock} from "./utilities";
+import {JigsawData, SceneBlock} from "./utilities";
 
 type ExportFormat = "nbt" | "schem";
 export const BLOCK_SCALE = 16;
@@ -10,6 +10,11 @@ class NbtOutput {
     short(value: number): void { this.byte(value >>> 8); this.byte(value); }
     int(value: number): void {
         this.byte(value >>> 24); this.byte(value >>> 16); this.byte(value >>> 8); this.byte(value);
+    }
+    float(value: number): void {
+        const bytes = new ArrayBuffer(4);
+        new DataView(bytes).setFloat32(0, value);
+        for (const byte of new Uint8Array(bytes)) this.byte(byte);
     }
     string(value: string): void {
         const encoded = new TextEncoder().encode(value);
@@ -30,6 +35,8 @@ export class Area {
     static listeners: (() => void)[] = [];
     static resizeByFaces = false;
     static selected: Area | null = null;
+    static selectedBlock: { area: Area; block: SceneBlock } | null = null;
+    static sceneRevision = 0;
     private static nextId = 0;
 
     name: string;
@@ -42,6 +49,9 @@ export class Area {
     private readonly handleGeometry: any;
     private readonly handleMaterial: any;
     private readonly invisibleBlocks: any;
+    private undoStack: SceneBlock[][] = [];
+    private redoStack: SceneBlock[][] = [];
+    private selectedBlockMarker: any;
 
     constructor(THREE: any, scene: any, min: number[], max: number[], sourceBlocks: SceneBlock[]) {
         this.name = `Area_${Area.nextId++}`;
@@ -93,11 +103,66 @@ export class Area {
 
     static select(area: Area | null): void {
         Area.selected = area;
+        if (Area.selectedBlock?.area !== area) Area.selectBlock(null, null);
         for (const item of Area.areas) {
             item.invisibleBlocks.visible = Area.invisibleBlockMarkersVisible && item === area;
             for (const handle of item.handles) handle.visible = item === area;
         }
         Area.notify();
+    }
+
+    static selectBlock(area: Area | null, block: SceneBlock | null): void {
+        Area.selectedBlock?.area.clearSelectedBlockMarker();
+        Area.selectedBlock = area && block ? {area, block} : null;
+        if (area && block) area.showSelectedBlockMarker(block);
+        Area.notify();
+    }
+
+    static pickBlock(raycaster: any): {area: Area; block: SceneBlock} | null {
+        let closest: {area: Area; block: SceneBlock} | null = null;
+        let closestDistance = Infinity;
+        for (const area of Area.areas) {
+            if (area !== Area.selected) continue;
+            const point = new area.THREE.Vector3();
+            for (const block of area.selectableBlocks()) {
+                const center = block.pos.map(value => value * BLOCK_SCALE);
+                const box = new area.THREE.Box3(
+                    new area.THREE.Vector3(center[0] - 8, center[1] - 8, center[2] - 8),
+                    new area.THREE.Vector3(center[0] + 8, center[1] + 8, center[2] + 8),
+                );
+                if (raycaster.ray.intersectBox(box, point)) {
+                    const distance = raycaster.ray.origin.distanceTo(point);
+                    if (distance < closestDistance) { closest = {area, block}; closestDistance = distance; }
+                }
+            }
+        }
+        return closest;
+    }
+
+    private selectableBlocks(): SceneBlock[] {
+        if (!Area.invisibleBlockMarkersVisible) return this.blocks.filter(block => !this.isAir(block));
+        this.fillImplicitAirBlocks();
+        return this.blocks;
+    }
+
+    private showSelectedBlockMarker(block: SceneBlock): void {
+        this.clearSelectedBlockMarker();
+        const geometry = new this.THREE.BoxGeometry(16.2, 16.2, 16.2);
+        const edges = new this.THREE.EdgesGeometry(geometry);
+        geometry.dispose();
+        const marker = new this.THREE.LineSegments(edges, new this.THREE.LineBasicMaterial({color: 0xffff00, depthTest: false}));
+        marker.position.set(block.pos[0] * BLOCK_SCALE, block.pos[1] * BLOCK_SCALE, block.pos[2] * BLOCK_SCALE);
+        marker.renderOrder = 1000;
+        this.group.add(marker);
+        this.selectedBlockMarker = marker;
+    }
+
+    private clearSelectedBlockMarker(): void {
+        if (!this.selectedBlockMarker) return;
+        this.group.remove(this.selectedBlockMarker);
+        this.selectedBlockMarker.geometry.dispose();
+        this.selectedBlockMarker.material.dispose();
+        this.selectedBlockMarker = null;
     }
 
     static pickArea(raycaster: any): Area | null {
@@ -121,6 +186,53 @@ export class Area {
     getSize(): { x: number; y: number; z: number } {
         const size = this.bounds.getSize(new this.THREE.Vector3());
         return { x: size.x, y: size.y, z: size.z };
+    }
+
+    convertBlockToJigsaw(block: SceneBlock, data: JigsawData, orientation = "north_up"): void {
+        if (!this.blocks.includes(block)) return;
+        this.undoStack.push(this.blocks.map(block => ({...block, properties: {...block.properties}, jigsaw: block.jigsaw && {...block.jigsaw}})));
+        this.redoStack = [];
+        const finalState = `${block.id}${Object.keys(block.properties).length ? `[${Object.entries(block.properties).map(([key, value]) => `${key}=${value}`).join(",")}]` : ""}`;
+        block.id = "minecraft:jigsaw";
+        block.properties = {orientation};
+        block.jigsaw = {...data, final_state: finalState};
+        Area.sceneRevision++;
+        this.refreshInvisibleBlocks();
+        Area.selectBlock(this, block);
+        Area.notify();
+    }
+
+    updateJigsawBlock(block: SceneBlock, data: JigsawData, orientation: string): void {
+        if (!this.blocks.includes(block) || block.id !== "minecraft:jigsaw" || !block.jigsaw) return;
+        const orientationChanged = block.properties.orientation !== orientation;
+        block.jigsaw = {...data};
+        block.properties = {...block.properties, orientation};
+        if (orientationChanged) Area.sceneRevision++;
+        Area.notify();
+    }
+
+    beginJigsawEdit(block: SceneBlock): void {
+        if (!this.blocks.includes(block) || block.id !== "minecraft:jigsaw" || !block.jigsaw) return;
+        this.undoStack.push(this.blocks.map(item => ({...item, properties: {...item.properties}, jigsaw: item.jigsaw && {...item.jigsaw}})));
+        this.redoStack = [];
+    }
+
+    undo(): boolean { return this.restoreHistory(this.undoStack, this.redoStack); }
+    redo(): boolean { return this.restoreHistory(this.redoStack, this.undoStack); }
+
+    private restoreHistory(from: SceneBlock[][], to: SceneBlock[][]): boolean {
+        const snapshot = from.pop();
+        if (!snapshot) return false;
+        to.push(this.blocks.map(block => ({...block, properties: {...block.properties}, jigsaw: block.jigsaw && {...block.jigsaw}})));
+        const oldByPosition = new Map(snapshot.map(block => [block.pos.join(","), block]));
+        for (const block of this.blocks) {
+            const old = oldByPosition.get(block.pos.join(","));
+            if (old) Object.assign(block, old);
+        }
+        Area.sceneRevision++;
+        this.refreshInvisibleBlocks();
+        Area.notify();
+        return true;
     }
 
     static createAtCamera(THREE: any, scene: any, camera: any): Area {
@@ -192,6 +304,7 @@ export class Area {
     }
 
     remove(): void {
+        this.clearSelectedBlockMarker();
         const index = Area.areas.indexOf(this);
         if (index >= 0) Area.areas.splice(index, 1);
         if (Area.selected === this) Area.select(null);
@@ -308,6 +421,12 @@ export class Area {
     }
 
     private static sourceBlocks: SceneBlock[] = [];
+
+    static getSceneBlocks(): SceneBlock[] {
+        const byPosition = new Map(Area.sourceBlocks.map(block => [block.pos.join(","), block]));
+        for (const area of Area.areas) for (const block of area.blocks) byPosition.set(block.pos.join(","), block);
+        return [...byPosition.values()];
+    }
 
     static setSourceBlocks(blocks: SceneBlock[]): void {
         Area.sourceBlocks = blocks;
@@ -531,6 +650,25 @@ export class Area {
                             output.int(block.pos[2] - min[2]);
                         });
                         output.tag(3, "state", () => output.int(palette.get(blockState(block))!));
+                        if (block.jigsaw && block.id === "minecraft:jigsaw") {
+                            output.tag(10, "nbt", () => {
+                                output.tag(8, "id", () => output.string("minecraft:jigsaw"));
+                                output.tag(9, "pos", () => {
+                                    output.byte(3); output.int(3);
+                                    output.int(block.pos[0] - min[0]);
+                                    output.int(block.pos[1] - min[1]);
+                                    output.int(block.pos[2] - min[2]);
+                                });
+                                output.tag(8, "name", () => output.string(block.jigsaw!.name));
+                                output.tag(8, "target", () => output.string(block.jigsaw!.target));
+                                output.tag(8, "pool", () => output.string(block.jigsaw!.pool));
+                                output.tag(8, "final_state", () => output.string(block.jigsaw!.final_state));
+                                output.tag(8, "joint", () => output.string(block.jigsaw!.joint));
+                                output.tag(5, "selection_priority", () => output.float(block.jigsaw!.selection_priority));
+                                output.tag(5, "placement_priority", () => output.float(block.jigsaw!.placement_priority));
+                                output.end();
+                            });
+                        }
                         output.end();
                     }
                 });

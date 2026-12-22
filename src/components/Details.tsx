@@ -1,28 +1,76 @@
 import {JSX, useEffect, useState} from "react";
 import {Area} from "../../public/utilities/Area";
+import {JigsawData} from "../../public/utilities/utilities";
 
+const defaults: JigsawData = {
+    name: "minecraft:empty", target: "minecraft:empty", pool: "minecraft:empty",
+    final_state: "minecraft:air", joint: "rollable", selection_priority: 0, placement_priority: 0,
+};
 
 export function Details(): JSX.Element | null {
-    const [areaSize, setAreaSize] = useState<{x: number, y: number, z: number} | null | undefined>(null);
-
+    const [area, setArea] = useState<Area | null>(Area.selected);
+    const [selectedBlock, setSelectedBlock] = useState(Area.selectedBlock);
+    const [, setRevision] = useState(0);
+    const [data, setData] = useState<JigsawData>(defaults);
+    const [orientation, setOrientation] = useState("north_up");
+    useEffect(() => Area.subscribe(() => { setArea(Area.selected); setSelectedBlock(Area.selectedBlock); setRevision(value => value + 1); }), []);
+    const block = area && selectedBlock?.area === area ? selectedBlock.block : null;
     useEffect(() => {
-        return Area.subscribe(() => {
-           setAreaSize(Area.selected?.getSize());
-        });
-    }, [Area.selected]);
-
-    if (areaSize) {
-        console.log(areaSize)
-        return (
-            <div className="details">
-                <div className="details__parameter">
-                    <p className="details__value">{`X: ${areaSize.x/16}`}</p>
-                    <p className="details__value">{`Y: ${areaSize.y/16}`}</p>
-                    <p className="details__value">{`Z: ${areaSize.z/16}`}</p>
-                </div>
+        setData(block?.jigsaw ? {...block.jigsaw} : defaults);
+        setOrientation(block?.properties.orientation ?? "north_up");
+    }, [block, Area.sceneRevision]);
+    if (!area) return null;
+    const update = (key: keyof JigsawData, value: string) => {
+        const next = {
+            ...data,
+            [key]: key === "selection_priority" || key === "placement_priority" ? Number(value) : value,
+        } as JigsawData;
+        setData(next);
+        if (block?.id === "minecraft:jigsaw" && block.jigsaw) area.updateJigsawBlock(block, next, orientation);
+    };
+    const fields: [keyof JigsawData, string][] = [
+        ["name", "Name"], ["target", "Target name"], ["pool", "Target pool"], ["final_state", "Turns into"],
+        ["selection_priority", "Selection priority"], ["placement_priority", "Placement priority"],
+    ];
+    const restoreHistory = (restore: () => boolean) => {
+        if (!restore()) return;
+        setData(block?.jigsaw ? {...block.jigsaw} : defaults);
+        setOrientation(block?.properties.orientation ?? "north_up");
+    };
+    return <section className="details">
+        <div className="details__parameter">
+            <span>X: {area.getSize().x / 16}</span><span>Y: {area.getSize().y / 16}</span><span>Z: {area.getSize().z / 16}</span>
+        </div>
+        {block && <div className="details__jigsaw">
+            <strong>{block.id} at {block.pos.join(", ")}</strong>
+            {block.id !== "minecraft:jigsaw" || !block.jigsaw ? <button onClick={() => area.convertBlockToJigsaw(block, data)}>Turn into jigsaw block</button> : <>
+                <label className="details__field">Orientation
+                    <select value={orientation} onFocus={() => area.beginJigsawEdit(block)} onChange={event => {
+                        const nextOrientation = event.target.value;
+                        setOrientation(nextOrientation);
+                        area.updateJigsawBlock(block, data, nextOrientation);
+                    }}>
+                        {["down_east", "down_north", "down_south", "down_west", "east_up", "north_up", "south_up", "up_east", "up_north", "up_south", "up_west", "west_up"].map(value =>
+                            <option key={value} value={value}>{value}</option>)}
+                    </select>
+                </label>
+                {fields.map(([key, label]) => <label className="details__field" key={key}>
+                    {label}
+                    <input type={typeof data[key] === "number" ? "number" : "text"}
+                           value={data[key]} onFocus={() => area.beginJigsawEdit(block)}
+                           onChange={event => update(key, event.target.value)}/>
+                </label>)}
+                <label className="details__field">Joint type
+                    <select value={data.joint} onFocus={() => area.beginJigsawEdit(block)}
+                            onChange={event => update("joint", event.target.value)}>
+                        <option value="rollable">rollable</option><option value="aligned">aligned</option>
+                    </select>
+                </label>
+            </>}
+            <div className="details__actions">
+                <button onClick={() => restoreHistory(() => area.undo())}>Undo</button>
+                <button onClick={() => restoreHistory(() => area.redo())}>Redo</button>
             </div>
-        );
-    } else {
-        return null;
-    }
+        </div>}
+    </section>;
 }
