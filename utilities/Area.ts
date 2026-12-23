@@ -640,13 +640,15 @@ export class Area {
             throw new Error("Sponge schematic dimensions cannot exceed 65535 blocks.");
         }
 
+        const exportState = (block: SceneBlock) => `${block.id}${Object.keys(block.properties).length ? `[${Object.entries(block.properties).map(([key, value]) => `${key}=${value}`).join(",")}]` : ""}`;
         const palette = new Map<string, number>();
         for (const block of this.blocks) {
-            const state = `${block.id}${Object.keys(block.properties).length ? `[${Object.entries(block.properties).map(([key, value]) => `${key}=${value}`).join(",")}]` : ""}`;
+            if (format === "nbt" && block.id === "minecraft:void_air") continue;
+            const state = exportState(block);
             if (!palette.has(state)) palette.set(state, palette.size);
         }
         if (format === "schem" && !palette.has("minecraft:air")) palette.set("minecraft:air", palette.size);
-        const blockState = (block: SceneBlock) => `${block.id}${Object.keys(block.properties).length ? `[${Object.entries(block.properties).map(([key, value]) => `${key}=${value}`).join(",")}]` : ""}`;
+        const blockState = exportState;
         const output = new NbtOutput();
         const writeSchematic = (writeRootContents: () => void) => {
             output.tag(10, format === "schem" ? "Schematic" : "", writeRootContents);
@@ -701,8 +703,9 @@ export class Area {
                     }
                 });
                 output.tag(9, "blocks", () => {
-                    output.byte(10); output.int(this.blocks.length);
-                    for (const block of this.blocks) {
+                    const exportedBlocks = this.blocks.filter(block => block.id !== "minecraft:void_air");
+                    output.byte(10); output.int(exportedBlocks.length);
+                    for (const block of exportedBlocks) {
                         output.tag(9, "pos", () => {
                             output.byte(3); output.int(3);
                             output.int(block.pos[0] - min[0]);
