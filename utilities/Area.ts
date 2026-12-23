@@ -750,14 +750,10 @@ export class Area {
             output.end();
         });
         const rawNbt = output.result();
-        if (format === "schem") {
-            if (typeof CompressionStream === "undefined") throw new Error("This browser does not support gzip compression.");
-            // @ts-ignore
-            const compressed = new Blob([rawNbt]).stream().pipeThrough(new CompressionStream("gzip"));
-            return new Blob([await new Response(compressed).arrayBuffer()], {type: "application/octet-stream"});
-        }
+        if (typeof CompressionStream === "undefined") throw new Error("This browser does not support gzip compression.");
         // @ts-ignore
-        return new Blob([rawNbt], {type: "application/octet-stream"});
+        const compressed = new Blob([rawNbt]).stream().pipeThrough(new CompressionStream("gzip"));
+        return new Blob([await new Response(compressed).arrayBuffer()], {type: "application/octet-stream"});
     }
 
     async download(format: ExportFormat): Promise<void> {
