@@ -229,6 +229,20 @@ export class Area {
         Area.notify();
     }
 
+    convertBlockToAir(block: SceneBlock): void {
+        if (!this.blocks.includes(block) || block.id === "minecraft:air") return;
+        this.undoStack.push(this.blocks.map(item => ({...item, properties: {...item.properties}, jigsaw: item.jigsaw && {...item.jigsaw}, chest: item.chest && {...item.chest}})));
+        this.redoStack = [];
+        block.id = "minecraft:air";
+        block.properties = {};
+        block.jigsaw = undefined;
+        block.chest = undefined;
+        Area.sceneRevision++;
+        this.refreshInvisibleBlocks();
+        Area.selectBlock(this, block);
+        Area.notify();
+    }
+
     updateJigsawBlock(block: SceneBlock, data: JigsawData, orientation: string): void {
         if (!this.blocks.includes(block) || block.id !== "minecraft:jigsaw" || !block.jigsaw) return;
         const orientationChanged = block.properties.orientation !== orientation;
