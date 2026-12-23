@@ -51,6 +51,7 @@ export function Details(): JSX.Element | null {
                 {block.id !== "minecraft:jigsaw" && <button onClick={() => area.convertBlockToJigsaw(block, data)}>Turn into jigsaw block</button>}
                 {block.id !== "minecraft:chest" && <button onClick={() => area.convertBlockToChest(block)}>Turn into chest</button>}
                 {block.id !== "minecraft:barrel" && <button onClick={() => area.convertBlockToBarrel(block)}>Turn into barrel</button>}
+                {block.id !== "minecraft:air" && <button onClick={() => area.convertBlockToAir(block)}>Turn into air</button>}
             </div>}
             {block.id === "minecraft:jigsaw" && block.jigsaw && <>
                 <label className="details__field">Orientation
