@@ -266,10 +266,12 @@ export class Area {
 
     updateChestBlock(block: SceneBlock, data: ChestData, orientation: string): void {
         if (!this.blocks.includes(block) || !["minecraft:chest", "minecraft:barrel", "minecraft:decorated_pot"].includes(block.id) || !block.chest) return;
-        const orientationChanged = block.properties.facing !== orientation;
         block.chest = {...data};
-        block.properties = {...block.properties, facing: orientation};
-        if (orientationChanged) Area.sceneRevision++;
+        if (block.id !== "minecraft:decorated_pot") {
+            const orientationChanged = block.properties.facing !== orientation;
+            block.properties = {...block.properties, facing: orientation};
+            if (orientationChanged) Area.sceneRevision++;
+        }
         Area.notify();
     }
 
@@ -677,6 +679,8 @@ export class Area {
                     for (const value of packed) output.byte(value);
                 });
             } else {
+                // Minecraft 26.3+ uses lowercase `id` / `properties` in structure palettes.
+                output.tag(3, "DataVersion", () => output.int(5141));
                 output.tag(9, "size", () => {
                     output.byte(3); output.int(3);
                     output.int(width); output.int(height); output.int(length);
@@ -684,9 +688,9 @@ export class Area {
                 output.tag(9, "palette", () => {
                     output.byte(10); output.int(palette.size);
                     for (const [state] of palette) {
-                        output.tag(8, "Name", () => output.string(state.split("[")[0]));
+                        output.tag(8, "id", () => output.string(state.split("[")[0]));
                         const properties = state.match(/\[(.*)\]$/)?.[1];
-                        if (properties) output.tag(10, "Properties", () => {
+                        if (properties) output.tag(10, "properties", () => {
                             for (const pair of properties.split(",")) {
                                 const [key, value] = pair.split("=");
                                 output.tag(8, key, () => output.string(value));
